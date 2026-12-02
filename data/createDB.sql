@@ -154,3 +154,11 @@ END;
 -- (utile pour la vue ListesPartout)
 CREATE INDEX IF NOT EXISTS idx_libelle_abrege
 ON Liste (libelleAbrege);
+
+CREATE INDEX IF NOT EXISTS idx_libelle_commune
+ON Commune (libelleCommune);
+-- utile pour filtrer par nom de ville
+
+CREATE INDEX IF NOT EXISTS idx_voix
+ON ListeBV (voix);
+-- utile pour filtrer par nombre de voix et pour les vues comme ResultatsDepartements
