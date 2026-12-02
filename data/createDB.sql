@@ -1,3 +1,4 @@
+PRAGMA foreign_keys=on;
 -- TODO Etape 2 : créer les tables de la nouvelle base (schéma relationnel de la question 3)
 CREATE TABLE Departement
 (
@@ -26,7 +27,7 @@ CREATE TABLE Liste(
 
 CREATE TABLE BureauVote(
     codeCommune VARCHAR NOT NULL,
-    codeBV INTEGER NOT NULL,
+    codeBV VARCHAR NOT NULL,
     inscrits INTEGER NOT NULL,
     votants INTEGER NOT NULL, -- summation de voix dans ListeBV
     blancs INTEGER NOT NULL,
@@ -72,7 +73,7 @@ ON D.codeDepartement = BC.codeDepartement
 GROUP BY D.codeDepartement;
 
 -- ResultatsDepartements (codeDepartement, numListe, libelleAbrege, nbVoix, pctExprimes) : les voix de chaque liste dans chaque département, et leur pourcentage des exprimés du département (0,5 point).
---est ce que tu l'as testée ? chez moi ca ne marche pas
+
 CREATE VIEW ResultatsDepartements AS 
 WITH ExprimesDepartements AS (
     SELECT C.codeDepartement AS codeDepartement, SUM(BD.exprimes) AS exprimés
@@ -84,21 +85,11 @@ VoixDepartements AS (
     FROM ListeBV LBV JOIN Commune C ON (C.codeCommune = LBV.codeCommune)
     GROUP BY C.codeDepartement, LBV.numPanneau
 )
-SELECT ED.codeDepartement AS codeDepartement, VD.numPanneau AS numListe, L.libelleAbregeListe AS libelleAbrege, VD.nbVoix AS nbVoix, ROUND(100.0 *(VD.nbVoix / NULLIF(SUM(ED.exprimes),0)), 2) AS pctExprimes
-FROM ExprimesDepartements ED JOIN VoixDepartements VD ON (ED.codeDepartement = VD.codeDepartement)
+SELECT ED.codeDepartement AS codeDepartement, VD.numPanneau AS numListe, L.libelleAbrege AS libelleAbrege, VD.nbVoix AS nbVoix, ROUND(100.0 *(VD.nbVoix / CAST(NULLIF(ED.exprimés, 0) AS FLOAT)),2) AS pctExprimes
+FROM ExprimesDepartements ED 
+JOIN VoixDepartements VD ON (ED.codeDepartement = VD.codeDepartement)
 JOIN Liste L ON (VD.numPanneau = L.numPanneau);
 
-
--- ResultatsDepartements (codeDepartement, numListe, libelleAbrege, nbVoix, pctExprimes) 
-CREATE VIEW ResultatsDepartements2 AS
-SELECT D.code AS codeDepartement, B.numPanneau AS numListe,
-L.libelleAbrege AS libelleAbrege,SUM(B.voix) AS nbvoix,ROUND(100.0*SUM(B.voix)/NULLIF(SUM(BD.exprimes),0),2) AS pctExprimes
-FROM ParticipationDepartements D
-JOIN Commune C ON D.code=C.codeDepartement
-JOIN ListeBV B ON B.codeCommune=C.codeCommune
-JOIN BureauxDetails BD ON BD.codeCommune= B.codeCommune AND BD.codeBV=B.codeBV
-JOIN Liste L ON L.numPanneau=B.numPanneau
-GROUP BY D.code,B.numPanneau;
 
 -- BureauxForteParticipation : les bureaux (identifiés comme dans votre schéma), avec leur
 --participation, dont la participation dépasse la participation nationale (le total des votants
@@ -111,10 +102,10 @@ WHERE BD.participation> (SELECT 100.0 *SUM(votants)/SUM(inscrits) FROM BureauVot
 -- ListesEnTete (codeDepartement, numListe, libelleAbrege, nbVoix) : la liste arrivée en tête dans chaque département (en cas d'égalité, toutes les listes à égalité) (0,5 point).
 CREATE VIEW ListesEnTete AS
 SELECT RD.codeDepartement AS codeDepartement, RD.numListe AS numListe, RD.libelleAbrege AS libelleAbrege, RD.nbVoix AS nbVoix
-FROM ResultatsDepartements2 RD 
+FROM ResultatsDepartements RD 
 JOIN (
     SELECT codeDepartement, MAX(nbVoix) AS maxVoix
-    FROM ResultatsDepartements2
+    FROM ResultatsDepartements
     GROUP BY codeDepartement
 ) RP ON (RD.codeDepartement = RP.codeDepartement AND RD.nbVoix = RP.maxVoix);
 
@@ -124,7 +115,7 @@ JOIN (
 CREATE VIEW ListesPartout AS
 WITH DepParListe AS (
     SELECT numListe, libelleAbrege, COUNT(DISTINCT codeDepartement) AS countdeps
-    FROM ResultatsDepartements2
+    FROM ResultatsDepartements
     WHERE nbVoix > 0
     GROUP BY libelleAbrege
 ),
@@ -134,7 +125,6 @@ NumDeps AS (
 )
 SELECT numListe AS num, libelleAbrege
 FROM DepParListe DL JOIN NumDeps ND ON (ND.allDeps = DL.countdeps);
-
 
 -- TODO Etape 5 : créer les triggers
 -- somme(voix) <= inscrits
@@ -149,7 +139,6 @@ BEGIN
      SELECT RAISE(ABORT, 'La somme des voix dépasse les exprimés du bureau');
 END;
 
- 
 CREATE TRIGGER IF NOT EXISTS update_stat_bv
 BEFORE UPDATE OF votants,blancs,nuls ON BureauVote
 FOR EACH ROW
@@ -157,8 +146,11 @@ WHEN(SELECT IFNULL(SUM(voix),0) FROM ListeBV
      WHERE codeCommune=NEW.codeCommune AND codeBV=NEW.codeBV)>  (SELECT NEW.votants - NEW.blancs - NEW.nuls FROM BureauVote
                     WHERE codeCommune = NEW.codeCommune AND codeBV=NEW.codeBV)
 BEGIN
-     SELECT RAISE(ABORT, 'mismatch ');--je ne sais pas quel message mettre
+     SELECT RAISE(ABORT, 'mismatch ');
 END;
+
 -- TODO Etape 6 : créer les index
+-- Index 1 : Accélère les recherches textuelles et le GROUP BY sur le libellé abrégé 
+-- (utile pour la vue ListesPartout)
 CREATE INDEX IF NOT EXISTS idx_libelle_abrege
 ON Liste (libelleAbrege);

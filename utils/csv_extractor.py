@@ -30,7 +30,7 @@ def read_csv_file(data: sqlite3.Connection, file):
     Commune = {}
     BureauVote=[]
     Liste={}
-    ListeBv=[]
+    ListeBV=[]
     with open(file, 'r' , encoding='utf-8', newline='') as f:
         for row in csv.DictReader(f,delimiter=';'):
                 dep,com,bv=row['Code département'],row['Code commune'],row['Code BV']
@@ -39,13 +39,21 @@ def read_csv_file(data: sqlite3.Connection, file):
                 BureauVote.append((com,row['Code BV'],int(row['Inscrits']),int(row['Votants']),int(row['Blancs']),int(row['Nuls'])))
                 for i in range(1,39):
                      panneau=int(row[f'Numéro de panneau {i}'])
-                     Liste[panneau]=(row[f'Nuance liste {i}'],row[f'Libellé de liste {i}'],row[f'Libellé abrégé de liste {i}'],int(row[f'Sièges {i}']))
-                     ListeBv.append((com,bv,panneau,int(row[f'Voix {i}'])))
+                     Liste[panneau]=(row[f'Nuance liste {i}'],row[f'Libellé abrégé de liste {i}'],row[f'Libellé de liste {i}'],int(row[f'Sièges {i}']))
+                     ListeBV.append((com,bv,panneau,int(row[f'Voix {i}'])))
     cursor = data.cursor()
     cursor.executemany("INSERT INTO Departement VALUES(?,?)",Departement.items())
     cursor.executemany("INSERT INTO Commune VALUES(?,?,?)" ,[(com, lib, dep) for com, (lib, dep) in Commune.items()])
-    cursor.executemany("INSERT INTO Liste VALUES (?,?,?,?,?)",
-                    [(panneau, nuance,libelle,libelle_ab, sieges) for panneau, (nuance, libelle,libelle_ab,sieges) in Liste.items()])
-    cursor.executemany("INSERT INTO BureauVote VALUES (?, ?, ?, ?, ?, ?)", BureauVote)
-    cursor.executemany("INSERT INTO ListeBv VALUES (?, ?, ?, ?)", ListeBv)
+    cursor.executemany("INSERT INTO Liste VALUES (?, ?, ?,?,?)",
+                    [(panneau, nuance, libelle_ab,libelle,sieges) for panneau, (nuance, libelle_ab,libelle,sieges) in Liste.items()])
+    if not data.in_transaction:
+         cursor.execute("BEGIN")
+    for i,bureau in enumerate(BureauVote):
+         cursor.execute("SAVEPOINT bv")
+         try:
+              cursor.execute("INSERT INTO BureauVote VALUES (?,?,?,?,?,?)",bureau)
+              cursor.executemany("INSERT INTO ListeBV VALUES (?,?,?,?)",ListeBV[i * 38:(i+1) * 38])
+         except sqlite3.IntegrityError as e:
+              cursor.execute("ROLLBACK TO bv")
+         cursor.execute("RELEASE bv")  
     
